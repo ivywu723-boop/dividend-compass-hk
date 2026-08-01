@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 
 type Holding = {
   id: string;
@@ -9,72 +9,95 @@ type Holding = {
   sector: string;
   target: number;
   amount: number;
+  quantity: number;
+  avgCost: number;
+  marketPrice: number;
   yieldPct: number;
   taxPct: number;
   color: string;
 };
 
-type Snapshot = {
+type Transaction = {
   id: string;
+  holdingId: string;
+  code: string;
+  name: string;
   date: string;
-  total: number;
-  income: number;
-  health: number;
+  type: "buy" | "sell";
+  quantity: number;
+  price: number;
+  fees: number;
+  previousQuantity: number;
+  previousAvgCost: number;
 };
 
-const BASE_HOLDINGS: Holding[] = [
-  { id: "cmcc", code: "00941", name: "中国移动", sector: "电讯", target: 18, amount: 180000, yieldPct: 6.4, taxPct: 10, color: "#b9f36b" },
-  { id: "ct", code: "00728", name: "中国电信", sector: "电讯", target: 8, amount: 80000, yieldPct: 5.7, taxPct: 10, color: "#8ee7d2" },
-  { id: "hkt", code: "06823", name: "香港电讯", sector: "电讯", target: 10, amount: 100000, yieldPct: 6.1, taxPct: 0, color: "#47cdb7" },
-  { id: "link", code: "00823", name: "领展", sector: "REIT", target: 14, amount: 140000, yieldPct: 5.2, taxPct: 0, color: "#f1c75b" },
-  { id: "clp", code: "00002", name: "中电控股", sector: "公用事业", target: 12, amount: 120000, yieldPct: 4.4, taxPct: 0, color: "#d8a85c" },
-  { id: "cnooc", code: "00883", name: "中海油", sector: "能源", target: 10, amount: 100000, yieldPct: 7.0, taxPct: 10, color: "#ed8b65" },
-  { id: "shenhua", code: "01088", name: "中国神华", sector: "能源", target: 8, amount: 80000, yieldPct: 7.1, taxPct: 10, color: "#d96e5c" },
-  { id: "hsbc", code: "00005", name: "汇丰控股", sector: "银行", target: 8, amount: 80000, yieldPct: 4.8, taxPct: 0, color: "#b68ae8" },
-  { id: "wharf", code: "01997", name: "九龙仓置业", sector: "地产", target: 5, amount: 50000, yieldPct: 4.9, taxPct: 0, color: "#7ba7ee" },
-  { id: "cash", code: "CASH", name: "现金 / 货币基金", sector: "现金", target: 7, amount: 70000, yieldPct: 2.3, taxPct: 0, color: "#7c899b" },
-];
-
-const COVERED_CALL: Holding = {
-  id: "cc",
-  code: "03416",
-  name: "国指备兑",
-  sector: "资本分派产品",
-  target: 5,
-  amount: 0,
-  yieldPct: 12,
-  taxPct: 0,
-  color: "#d48aaf",
+type Dividend = {
+  id: string;
+  holdingId: string;
+  code: string;
+  name: string;
+  exDate: string;
+  payDate: string;
+  perShare: number;
+  shares: number;
+  amount: number;
 };
 
-const money = new Intl.NumberFormat("zh-HK", {
-  style: "currency",
-  currency: "HKD",
-  maximumFractionDigits: 0,
+type Snapshot = { id: string; date: string; total: number; income: number; health: number };
+
+const holding = (id: string, code: string, name: string, sector: string, target: number, amount: number, yieldPct: number, taxPct: number, color: string): Holding => ({
+  id, code, name, sector, target, amount, yieldPct, taxPct, color, quantity: 0, avgCost: 0, marketPrice: 0,
 });
 
-const compactMoney = (value: number) => {
-  if (Math.abs(value) >= 1000000) return `HK$${(value / 1000000).toFixed(2)}m`;
-  if (Math.abs(value) >= 1000) return `HK$${(value / 1000).toFixed(0)}k`;
-  return money.format(value);
-};
+const BASE_HOLDINGS: Holding[] = [
+  holding("cmcc", "00941", "中国移动", "电讯", 18, 180000, 6.4, 10, "#b9f36b"),
+  holding("ct", "00728", "中国电信", "电讯", 8, 80000, 5.7, 10, "#8ee7d2"),
+  holding("hkt", "06823", "香港电讯", "电讯", 10, 100000, 6.1, 0, "#47cdb7"),
+  holding("link", "00823", "领展", "REIT", 14, 140000, 5.2, 0, "#f1c75b"),
+  holding("clp", "00002", "中电控股", "公用事业", 12, 120000, 4.4, 0, "#d8a85c"),
+  holding("cnooc", "00883", "中海油", "能源", 10, 100000, 7, 10, "#ed8b65"),
+  holding("shenhua", "01088", "中国神华", "能源", 8, 80000, 7.1, 10, "#d96e5c"),
+  holding("hsbc", "00005", "汇丰控股", "银行", 8, 80000, 4.8, 0, "#b68ae8"),
+  holding("wharf", "01997", "九龙仓置业", "地产", 5, 50000, 4.9, 0, "#7ba7ee"),
+  holding("cash", "CASH", "现金 / 货币基金", "现金", 7, 70000, 2.3, 0, "#7c899b"),
+];
+
+const COVERED_CALL = holding("cc", "03416", "国指备兑", "资本分派产品", 5, 0, 12, 0, "#d48aaf");
+
+const money = new Intl.NumberFormat("zh-HK", { style: "currency", currency: "HKD", maximumFractionDigits: 0 });
+const number = new Intl.NumberFormat("zh-HK", { maximumFractionDigits: 2 });
+const compactMoney = (value: number) => Math.abs(value) >= 1000000
+  ? `HK$${(value / 1000000).toFixed(2)}m`
+  : Math.abs(value) >= 1000 ? `HK$${(value / 1000).toFixed(0)}k` : money.format(value);
+const today = () => new Date().toISOString().slice(0, 10);
 
 export default function Home() {
   const [holdings, setHoldings] = useState<Holding[]>(BASE_HOLDINGS);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [dividends, setDividends] = useState<Dividend[]>([]);
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
   const [tolerance, setTolerance] = useState(2);
   const [ready, setReady] = useState(false);
+  const [txDraft, setTxDraft] = useState({ holdingId: "cmcc", date: "", type: "buy" as "buy" | "sell", quantity: "", price: "", fees: "" });
+  const [divDraft, setDivDraft] = useState({ holdingId: "cmcc", exDate: "", payDate: "", perShare: "", amount: "" });
 
   useEffect(() => {
     try {
       const saved = localStorage.getItem("dividend-compass-holdings");
+      const savedTransactions = localStorage.getItem("dividend-compass-transactions");
+      const savedDividends = localStorage.getItem("dividend-compass-dividends");
       const savedSnapshots = localStorage.getItem("dividend-compass-snapshots");
       const savedTolerance = localStorage.getItem("dividend-compass-tolerance");
-      if (saved) setHoldings(JSON.parse(saved));
+      if (saved) {
+        const parsed: Holding[] = JSON.parse(saved);
+        setHoldings(parsed.map((item) => ({ quantity: 0, avgCost: 0, marketPrice: 0, ...item })));
+      }
+      if (savedTransactions) setTransactions(JSON.parse(savedTransactions));
+      if (savedDividends) setDividends(JSON.parse(savedDividends));
       if (savedSnapshots) setSnapshots(JSON.parse(savedSnapshots));
       if (savedTolerance) setTolerance(Number(savedTolerance));
     } catch {
-      // Keep the supplied default plan if local data cannot be read.
+      // Fall back to the supplied model portfolio.
     }
     setReady(true);
   }, []);
@@ -82,104 +105,130 @@ export default function Home() {
   useEffect(() => {
     if (!ready) return;
     localStorage.setItem("dividend-compass-holdings", JSON.stringify(holdings));
+    localStorage.setItem("dividend-compass-transactions", JSON.stringify(transactions));
+    localStorage.setItem("dividend-compass-dividends", JSON.stringify(dividends));
     localStorage.setItem("dividend-compass-snapshots", JSON.stringify(snapshots));
     localStorage.setItem("dividend-compass-tolerance", String(tolerance));
-  }, [holdings, snapshots, tolerance, ready]);
+  }, [holdings, transactions, dividends, snapshots, tolerance, ready]);
 
   const stats = useMemo(() => {
-    const total = holdings.reduce((sum, item) => sum + item.amount, 0);
-    const grossIncome = holdings.reduce((sum, item) => sum + item.amount * item.yieldPct / 100, 0);
-    const netIncome = holdings.reduce(
-      (sum, item) => sum + item.amount * item.yieldPct / 100 * (1 - item.taxPct / 100),
-      0,
-    );
     const rows = holdings.map((item) => {
-      const actual = total ? item.amount / total * 100 : 0;
-      const drift = actual - item.target;
-      const targetAmount = total * item.target / 100;
-      return { ...item, actual, drift, targetAmount, action: targetAmount - item.amount };
+      const trackedAmount = item.id !== "cash" && item.quantity > 0 && item.marketPrice > 0 ? item.quantity * item.marketPrice : item.amount;
+      const costBasis = item.id !== "cash" && item.quantity > 0 && item.avgCost > 0 ? item.quantity * item.avgCost : 0;
+      return { ...item, trackedAmount, costBasis, unrealized: costBasis ? trackedAmount - costBasis : 0 };
     });
-    const telecom = rows.filter((item) => item.sector === "电讯").reduce((sum, item) => sum + item.actual, 0);
-    const coveredCall = rows.filter((item) => item.id === "cc").reduce((sum, item) => sum + item.actual, 0);
-    const maxSingle = Math.max(0, ...rows.filter((item) => item.id !== "cash").map((item) => item.actual));
+    const total = rows.reduce((sum, item) => sum + item.trackedAmount, 0);
+    const enriched = rows.map((item) => {
+      const actual = total ? item.trackedAmount / total * 100 : 0;
+      const targetAmount = total * item.target / 100;
+      return { ...item, actual, drift: actual - item.target, targetAmount, action: targetAmount - item.trackedAmount };
+    });
+    const grossIncome = enriched.reduce((sum, item) => sum + item.trackedAmount * item.yieldPct / 100, 0);
+    const netIncome = enriched.reduce((sum, item) => sum + item.trackedAmount * item.yieldPct / 100 * (1 - item.taxPct / 100), 0);
+    const totalCost = enriched.reduce((sum, item) => sum + item.costBasis, 0);
+    const unrealized = enriched.reduce((sum, item) => sum + item.unrealized, 0);
+    const telecom = enriched.filter((item) => item.sector === "电讯").reduce((sum, item) => sum + item.actual, 0);
+    const coveredCall = enriched.filter((item) => item.id === "cc").reduce((sum, item) => sum + item.actual, 0);
+    const maxSingle = Math.max(0, ...enriched.filter((item) => item.id !== "cash").map((item) => item.actual));
     const breachCount = Number(telecom > 40) + Number(coveredCall > 10) + Number(maxSingle > 25);
-    const totalDrift = rows.reduce((sum, item) => sum + Math.abs(item.drift), 0) / 2;
+    const totalDrift = enriched.reduce((sum, item) => sum + Math.abs(item.drift), 0) / 2;
     const health = Math.max(0, Math.round(100 - totalDrift * 2.2 - breachCount * 12));
-    return {
-      total,
-      grossIncome,
-      netIncome,
-      grossYield: total ? grossIncome / total * 100 : 0,
-      netYield: total ? netIncome / total * 100 : 0,
-      rows,
-      telecom,
-      coveredCall,
-      maxSingle,
-      health,
-      totalDrift,
-    };
+    return { rows: enriched, total, totalCost, unrealized, grossIncome, netIncome, telecom, coveredCall, maxSingle, totalDrift, health };
   }, [holdings]);
 
+  const currentYear = new Date().getFullYear();
+  const ytdDividends = dividends.filter((item) => item.payDate.startsWith(String(currentYear)) && item.payDate <= today()).reduce((sum, item) => sum + item.amount, 0);
+  const nextDividend = [...dividends].filter((item) => item.payDate >= today()).sort((a, b) => a.payDate.localeCompare(b.payDate))[0];
+  const undoableTransactionIds = useMemo(() => {
+    const seen = new Set<string>();
+    const result = new Set<string>();
+    transactions.forEach((item) => { if (!seen.has(item.holdingId)) { seen.add(item.holdingId); result.add(item.id); } });
+    return result;
+  }, [transactions]);
   const monthlyMode = holdings.some((item) => item.id === "cc");
   const needsRebalance = stats.rows.filter((item) => Math.abs(item.drift) > tolerance);
-  const tradeList = [...stats.rows]
-    .filter((item) => Math.abs(item.action) >= 500)
-    .sort((a, b) => Math.abs(b.action) - Math.abs(a.action));
+  const tradeList = [...stats.rows].filter((item) => Math.abs(item.action) >= 500).sort((a, b) => Math.abs(b.action) - Math.abs(a.action));
+  const stockChoices = holdings.filter((item) => item.id !== "cash");
 
-  const updateAmount = (id: string, value: number) => {
-    setHoldings((current) => current.map((item) => item.id === id ? { ...item, amount: Math.max(0, value || 0) } : item));
+  const updateHolding = (id: string, field: "quantity" | "avgCost" | "marketPrice" | "amount" | "yieldPct", value: number) => {
+    setHoldings((current) => current.map((item) => {
+      if (item.id !== id) return item;
+      const next = { ...item, [field]: Math.max(0, value || 0) };
+      if (id !== "cash" && next.quantity > 0 && next.marketPrice > 0) next.amount = next.quantity * next.marketPrice;
+      return next;
+    }));
   };
 
-  const updateYield = (id: string, value: number) => {
-    setHoldings((current) => current.map((item) => item.id === id ? { ...item, yieldPct: Math.max(0, value || 0) } : item));
+  const addTransaction = (event: FormEvent) => {
+    event.preventDefault();
+    const quantity = Number(txDraft.quantity);
+    const price = Number(txDraft.price);
+    const fees = Number(txDraft.fees) || 0;
+    const selected = holdings.find((item) => item.id === txDraft.holdingId);
+    if (!selected || quantity <= 0 || price <= 0) return;
+    if (txDraft.type === "sell" && quantity > selected.quantity) return;
+    const previousQuantity = selected.quantity;
+    const previousAvgCost = selected.avgCost;
+    setHoldings((current) => current.map((item) => {
+      if (item.id !== selected.id) return item;
+      const nextQuantity = txDraft.type === "buy" ? item.quantity + quantity : item.quantity - quantity;
+      const nextAvgCost = txDraft.type === "buy"
+        ? ((item.quantity * item.avgCost) + (quantity * price) + fees) / nextQuantity
+        : nextQuantity === 0 ? 0 : item.avgCost;
+      return { ...item, quantity: nextQuantity, avgCost: nextAvgCost, marketPrice: item.marketPrice || price, amount: nextQuantity * (item.marketPrice || price) };
+    }));
+    const record: Transaction = { id: `${Date.now()}`, holdingId: selected.id, code: selected.code, name: selected.name, date: txDraft.date || today(), type: txDraft.type, quantity, price, fees, previousQuantity, previousAvgCost };
+    setTransactions((current) => [record, ...current].slice(0, 100));
+    setTxDraft((current) => ({ ...current, quantity: "", price: "", fees: "" }));
   };
 
-  const resetToTarget = () => {
-    const portfolioTotal = stats.total || 1000000;
-    setHoldings((current) => current.map((item) => ({ ...item, amount: portfolioTotal * item.target / 100 })));
+  const undoTransaction = (record: Transaction) => {
+    setHoldings((current) => current.map((item) => item.id === record.holdingId
+      ? { ...item, quantity: record.previousQuantity, avgCost: record.previousAvgCost, amount: record.previousQuantity * item.marketPrice }
+      : item));
+    setTransactions((current) => current.filter((item) => item.id !== record.id));
   };
 
-  const scalePortfolio = (nextTotal: number) => {
-    if (!nextTotal || nextTotal < 0) return;
-    setHoldings((current) => current.map((item) => ({ ...item, amount: nextTotal * item.target / 100 })));
+  const addDividend = (event: FormEvent) => {
+    event.preventDefault();
+    const selected = holdings.find((item) => item.id === divDraft.holdingId);
+    const perShare = Number(divDraft.perShare) || 0;
+    if (!selected || !divDraft.payDate || (perShare <= 0 && Number(divDraft.amount) <= 0)) return;
+    const calculated = selected.quantity * perShare * (1 - selected.taxPct / 100);
+    const record: Dividend = {
+      id: `${Date.now()}`,
+      holdingId: selected.id,
+      code: selected.code,
+      name: selected.name,
+      exDate: divDraft.exDate,
+      payDate: divDraft.payDate,
+      perShare,
+      shares: selected.quantity,
+      amount: Number(divDraft.amount) || calculated,
+    };
+    setDividends((current) => [record, ...current].sort((a, b) => b.payDate.localeCompare(a.payDate)).slice(0, 100));
+    setDivDraft((current) => ({ ...current, exDate: "", payDate: "", perShare: "", amount: "" }));
   };
 
   const toggleMonthlyMode = () => {
-    if (monthlyMode) {
-      setHoldings((current) => current
-        .filter((item) => item.id !== "cc")
-        .map((item) => item.id === "cash" ? { ...item, target: 7 } : item));
-    } else {
-      setHoldings((current) => [
-        ...current.map((item) => item.id === "cash" ? { ...item, target: 2 } : item),
-        COVERED_CALL,
-      ]);
-    }
+    if (monthlyMode) setHoldings((current) => current.filter((item) => item.id !== "cc").map((item) => item.id === "cash" ? { ...item, target: 7 } : item));
+    else setHoldings((current) => [...current.map((item) => item.id === "cash" ? { ...item, target: 2 } : item), COVERED_CALL]);
   };
 
-  const saveSnapshot = () => {
-    const snapshot: Snapshot = {
-      id: `${Date.now()}`,
-      date: new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" }).format(new Date()),
-      total: stats.total,
-      income: stats.netIncome,
-      health: stats.health,
-    };
-    setSnapshots((current) => [snapshot, ...current].slice(0, 8));
-  };
+  const saveSnapshot = () => setSnapshots((current) => [{ id: `${Date.now()}`, date: new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" }).format(new Date()), total: stats.total, income: stats.netIncome, health: stats.health }, ...current].slice(0, 8));
 
   const exportCsv = () => {
-    const rows = [
-      ["代码", "标的", "目标比例", "当前市值(HKD)", "实际比例", "偏离", "建议调整(HKD)", "预估毛息率"],
-      ...stats.rows.map((item) => [item.code, item.name, `${item.target}%`, item.amount, `${item.actual.toFixed(2)}%`, `${item.drift.toFixed(2)}%`, Math.round(item.action), `${item.yieldPct}%`]),
+    const rows: (string | number)[][] = [
+      ["持仓"], ["代码", "标的", "股数", "平均成本", "当前价格", "当前市值", "目标比例", "实际比例", "浮动盈亏"],
+      ...stats.rows.map((item) => [item.code, item.name, item.quantity, item.avgCost, item.marketPrice, Math.round(item.trackedAmount), `${item.target}%`, `${item.actual.toFixed(2)}%`, Math.round(item.unrealized)]),
+      [], ["交易记录"], ["日期", "代码", "标的", "类型", "股数", "价格", "费用"],
+      ...transactions.map((item) => [item.date, item.code, item.name, item.type === "buy" ? "买入" : "卖出", item.quantity, item.price, item.fees]),
+      [], ["分红记录"], ["除净日", "派付日", "代码", "标的", "登记股数", "每股分红", "实收金额"],
+      ...dividends.map((item) => [item.exDate, item.payDate, item.code, item.name, item.shares, item.perShare, item.amount]),
     ];
     const csv = `\uFEFF${rows.map((row) => row.join(",")).join("\n")}`;
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `收息航标-${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    const link = document.createElement("a"); link.href = url; link.download = `收息航标-${today()}.csv`; link.click(); URL.revokeObjectURL(url);
   };
 
   const segments = stats.rows.map((item, index) => {
@@ -190,190 +239,104 @@ export default function Home() {
   return (
     <main>
       <header className="topbar">
-        <div className="brand">
-          <span className="brand-mark">收</span>
-          <div>
-            <strong>收息航标</strong>
-            <span>港股股息组合</span>
-          </div>
-        </div>
+        <div className="brand"><span className="brand-mark">收</span><div><strong>收息航标</strong><span>港股股息组合</span></div></div>
+        <nav><a href="#portfolio">组合</a><a href="#ledger">交易</a><a href="#dividends">分红</a><a href="#review">复盘</a></nav>
         <div className="save-state"><i /> 已自动保存到本机</div>
       </header>
 
       <section className="hero">
-        <div>
-          <p className="eyebrow">DIVIDEND PORTFOLIO · 3Y+ HORIZON</p>
-          <h1>稳稳收息，<em>定期校准。</em></h1>
-          <p className="hero-copy">以现金流质量为核心，追踪目标权重、预估股息与组合纪律。更新市值后，再平衡建议会自动重算。</p>
-        </div>
-        <div className="hero-actions">
-          <button className="button secondary" onClick={exportCsv}>导出 CSV</button>
-          <button className="button primary" onClick={saveSnapshot}>保存本次快照</button>
-        </div>
+        <div><p className="eyebrow">DIVIDEND PORTFOLIO · POSITION LEDGER</p><h1>每一股成本，<em>每一笔股息。</em></h1><p className="hero-copy">从目标权重延伸到真实持仓：记录股数、平均成本、买卖变动与派息时间，让再平衡建立在完整账本上。</p></div>
+        <div className="hero-actions"><button className="button secondary" onClick={exportCsv}>导出完整账本</button><button className="button primary" onClick={saveSnapshot}>保存本次快照</button></div>
       </section>
 
-      <section className="metric-grid">
-        <article className="metric-card feature">
-          <div className="metric-label">组合总市值 <span className="live-pill">LIVE</span></div>
-          <div className="portfolio-total">{compactMoney(stats.total)}</div>
-          <div className="total-editor">
-            <label htmlFor="total">按目标比例重设总额</label>
-            <div><span>HK$</span><input id="total" type="number" step="10000" defaultValue={stats.total} onBlur={(event) => scalePortfolio(Number(event.target.value))} /></div>
-          </div>
-        </article>
-        <article className="metric-card">
-          <div className="metric-icon green">↗</div>
-          <div className="metric-label">预计年到手股息</div>
-          <div className="metric-value">{compactMoney(stats.netIncome)}</div>
-          <p>毛股息 {compactMoney(stats.grossIncome)}</p>
-        </article>
-        <article className="metric-card">
-          <div className="metric-icon gold">%</div>
-          <div className="metric-label">组合预估息率</div>
-          <div className="metric-value">{stats.netYield.toFixed(2)}%</div>
-          <p>毛息率 {stats.grossYield.toFixed(2)}%</p>
-        </article>
-        <article className="metric-card">
-          <div className="metric-icon violet">◎</div>
-          <div className="metric-label">组合健康度</div>
-          <div className="metric-value">{stats.health}<small>/100</small></div>
-          <p>{needsRebalance.length ? `${needsRebalance.length} 项超出容差` : "全部在目标区间"}</p>
-        </article>
+      <section className="metric-grid ledger-metrics">
+        <Metric label="组合总市值" value={compactMoney(stats.total)} note={`${stats.rows.filter((item) => item.quantity > 0).length} 个标的已录入股数`} tone="green" />
+        <Metric label="已录入持仓成本" value={stats.totalCost ? compactMoney(stats.totalCost) : "待录入"} note="股数 × 平均成本" tone="gold" />
+        <Metric label="持仓浮动盈亏" value={stats.totalCost ? `${stats.unrealized >= 0 ? "+" : ""}${compactMoney(stats.unrealized)}` : "待录入"} note={stats.totalCost ? `${stats.unrealized / stats.totalCost * 100 >= 0 ? "+" : ""}${(stats.unrealized / stats.totalCost * 100).toFixed(2)}%` : "补充成本后自动计算"} tone={stats.unrealized >= 0 ? "green" : "red"} />
+        <Metric label={`${currentYear} 已收分红`} value={compactMoney(ytdDividends)} note={nextDividend ? `下一笔 ${nextDividend.payDate} · ${nextDividend.name}` : `预计全年 ${compactMoney(stats.netIncome)}`} tone="violet" />
       </section>
 
-      <div className="content-grid">
+      <div className="content-grid" id="portfolio">
         <section className="panel holdings-panel">
-          <div className="panel-head">
-            <div>
-              <p className="section-kicker">CURRENT HOLDINGS</p>
-              <h2>持仓与偏离</h2>
-            </div>
-            <div className="tolerance-control">
-              <label htmlFor="tolerance">再平衡容差</label>
-              <select id="tolerance" value={tolerance} onChange={(event) => setTolerance(Number(event.target.value))}>
-                <option value="1">±1%</option>
-                <option value="2">±2%</option>
-                <option value="3">±3%</option>
-                <option value="5">±5%</option>
-              </select>
-            </div>
-          </div>
+          <div className="panel-head"><div><p className="section-kicker">POSITION BOOK</p><h2>持仓数量与成本</h2></div><div className="tolerance-control"><label htmlFor="tolerance">再平衡容差</label><select id="tolerance" value={tolerance} onChange={(event) => setTolerance(Number(event.target.value))}><option value="1">±1%</option><option value="2">±2%</option><option value="3">±3%</option><option value="5">±5%</option></select></div></div>
+          <div className="table-wrap"><table className="position-table"><thead><tr><th>标的</th><th>目标</th><th>持仓股数</th><th>平均成本</th><th>当前价格</th><th>当前市值</th><th>浮动盈亏</th><th>实际</th><th>建议</th></tr></thead><tbody>
+            {stats.rows.map((item) => {
+              const balanced = Math.abs(item.drift) <= tolerance;
+              return <tr key={item.id}><td><div className="holding-name"><i style={{ background: item.color }} /><span><strong>{item.name}</strong><small>{item.code} · {item.sector}</small></span></div></td><td>{item.target}%</td>
+                {item.id === "cash" ? <><td colSpan={3}><span className="cash-label">现金市值</span></td><td><NumberInput label="现金市值" prefix="$" value={item.amount} step={1000} onChange={(value) => updateHolding(item.id, "amount", value)} /></td><td>—</td></> : <>
+                  <td><NumberInput label={`${item.name}持仓股数`} value={item.quantity} step={100} onChange={(value) => updateHolding(item.id, "quantity", value)} /></td>
+                  <td><NumberInput label={`${item.name}平均成本`} prefix="$" value={item.avgCost} step={0.01} onChange={(value) => updateHolding(item.id, "avgCost", value)} /></td>
+                  <td><NumberInput label={`${item.name}当前价格`} prefix="$" value={item.marketPrice} step={0.01} onChange={(value) => updateHolding(item.id, "marketPrice", value)} /></td>
+                  <td><strong className="cell-value">{compactMoney(item.trackedAmount)}</strong>{item.quantity === 0 && <small className="legacy-note">沿用旧市值</small>}</td>
+                  <td><span className={`pnl ${item.unrealized > 0 ? "positive" : item.unrealized < 0 ? "negative" : "neutral"}`}>{item.costBasis ? `${item.unrealized >= 0 ? "+" : ""}${compactMoney(item.unrealized)}` : "—"}</span></td>
+                </>}
+                <td>{item.actual.toFixed(1)}%</td><td><span className={`action ${balanced ? "hold" : item.action > 0 ? "buy" : "sell"}`}>{balanced ? "持有" : item.action > 0 ? `买 ${compactMoney(item.action)}` : `减 ${compactMoney(Math.abs(item.action))}`}</span></td></tr>;
+            })}
+          </tbody></table></div>
+          <div className="table-foot"><span>录入股数与当前价格后，市值改为自动计算；平均成本可直接修改，也会随买入记录自动更新。</span><span>预计净股息 {compactMoney(stats.netIncome)}</span></div>
+        </section>
 
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr><th>标的</th><th>目标</th><th>当前市值</th><th>实际</th><th>偏离</th><th>预估毛息率</th><th>建议</th></tr>
-              </thead>
-              <tbody>
-                {stats.rows.map((item) => {
-                  const balanced = Math.abs(item.drift) <= tolerance;
-                  return (
-                    <tr key={item.id}>
-                      <td>
-                        <div className="holding-name"><i style={{ background: item.color }} /><span><strong>{item.name}</strong><small>{item.code} · {item.sector}</small></span></div>
-                      </td>
-                      <td>{item.target}%</td>
-                      <td><div className="money-input"><span>$</span><input aria-label={`${item.name}当前市值`} type="number" step="1000" value={item.amount} onChange={(event) => updateAmount(item.id, Number(event.target.value))} /></div></td>
-                      <td>{item.actual.toFixed(1)}%</td>
-                      <td><span className={`drift ${balanced ? "ok" : item.drift > 0 ? "high" : "low"}`}>{item.drift > 0 ? "+" : ""}{item.drift.toFixed(1)}%</span></td>
-                      <td><div className="yield-input"><input aria-label={`${item.name}预估毛息率`} type="number" min="0" step="0.1" value={item.yieldPct} onChange={(event) => updateYield(item.id, Number(event.target.value))} /><span>%</span></div></td>
-                      <td><span className={`action ${balanced ? "hold" : item.action > 0 ? "buy" : "sell"}`}>{balanced ? "持有" : item.action > 0 ? `买 ${compactMoney(item.action)}` : `减 ${compactMoney(Math.abs(item.action))}`}</span></td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          <div className="table-foot">
-            <button className="text-button" onClick={resetToTarget}>一键重设为目标权重</button>
-            <span>息率为可编辑估算值；H股到手股息按 10% 预扣作示意。</span>
+        <aside className="panel allocation-panel"><div className="panel-head compact"><div><p className="section-kicker">ALLOCATION</p><h2>权重雷达</h2></div><span className={needsRebalance.length ? "status warning" : "status good"}>{needsRebalance.length ? "建议校准" : "分布良好"}</span></div><div className="donut" style={{ background: `conic-gradient(${segments})` }}><div><strong>{stats.totalDrift.toFixed(1)}%</strong><span>偏离总量</span></div></div><div className="legend">{stats.rows.map((item) => <div key={item.id}><i style={{ background: item.color }} /><span>{item.name}</span><strong>{item.actual.toFixed(1)}%</strong></div>)}</div></aside>
+      </div>
+
+      <div className="ledger-grid" id="ledger">
+        <section className="panel ledger-panel">
+          <div className="panel-head"><div><p className="section-kicker">TRANSACTIONS</p><h2>持仓变动</h2></div><span className="muted">买入会重算平均成本</span></div>
+          <form className="record-form" onSubmit={addTransaction}>
+            <Field label="标的"><select value={txDraft.holdingId} onChange={(e) => setTxDraft({ ...txDraft, holdingId: e.target.value })}>{stockChoices.map((item) => <option value={item.id} key={item.id}>{item.code} {item.name}</option>)}</select></Field>
+            <Field label="日期"><input type="date" value={txDraft.date} onChange={(e) => setTxDraft({ ...txDraft, date: e.target.value })} /></Field>
+            <Field label="方向"><select value={txDraft.type} onChange={(e) => setTxDraft({ ...txDraft, type: e.target.value as "buy" | "sell" })}><option value="buy">买入</option><option value="sell">卖出</option></select></Field>
+            <Field label="股数"><input type="number" min="0" step="1" required value={txDraft.quantity} onChange={(e) => setTxDraft({ ...txDraft, quantity: e.target.value })} /></Field>
+            <Field label="成交价"><input type="number" min="0" step="0.001" required value={txDraft.price} onChange={(e) => setTxDraft({ ...txDraft, price: e.target.value })} /></Field>
+            <Field label="费用"><input type="number" min="0" step="0.01" value={txDraft.fees} onChange={(e) => setTxDraft({ ...txDraft, fees: e.target.value })} /></Field>
+            <button className="button primary form-submit" type="submit">记录变动</button>
+          </form>
+          <div className="record-list"><div className="record-head"><span>日期 / 标的</span><span>方向</span><span>数量 × 价格</span><span>成交金额</span><span /></div>
+            {transactions.length ? transactions.slice(0, 12).map((item) => <div className="record-row" key={item.id}><div><strong>{item.name}</strong><small>{item.date} · {item.code}</small></div><span className={`trade-side ${item.type === "buy" ? "buy" : "sell"}`}>{item.type === "buy" ? "买入" : "卖出"}</span><span>{number.format(item.quantity)} × ${number.format(item.price)}</span><b>{compactMoney(item.quantity * item.price + (item.type === "buy" ? item.fees : -item.fees))}</b><button disabled={!undoableTransactionIds.has(item.id)} onClick={() => undoTransaction(item)} title={undoableTransactionIds.has(item.id) ? "撤销并恢复该笔交易前的持仓" : "请先撤销该标的较新的交易"}>撤销</button></div>) : <Empty text="尚无交易记录。第一笔录入后，股数与成本会自动更新。" />}
           </div>
         </section>
 
-        <aside className="panel allocation-panel">
-          <div className="panel-head compact">
-            <div><p className="section-kicker">ALLOCATION</p><h2>权重雷达</h2></div>
-            <span className={needsRebalance.length ? "status warning" : "status good"}>{needsRebalance.length ? "建议校准" : "分布良好"}</span>
+        <section className="panel ledger-panel" id="dividends">
+          <div className="panel-head"><div><p className="section-kicker">DIVIDEND CALENDAR</p><h2>分红时间与金额</h2></div><span className="muted">到手金额可手动覆盖</span></div>
+          <form className="record-form dividend-form" onSubmit={addDividend}>
+            <Field label="标的"><select value={divDraft.holdingId} onChange={(e) => setDivDraft({ ...divDraft, holdingId: e.target.value })}>{stockChoices.map((item) => <option value={item.id} key={item.id}>{item.code} {item.name}</option>)}</select></Field>
+            <Field label="除净日"><input type="date" value={divDraft.exDate} onChange={(e) => setDivDraft({ ...divDraft, exDate: e.target.value })} /></Field>
+            <Field label="派付日"><input type="date" required value={divDraft.payDate} onChange={(e) => setDivDraft({ ...divDraft, payDate: e.target.value })} /></Field>
+            <Field label="每股分红"><input type="number" min="0" step="0.0001" value={divDraft.perShare} onChange={(e) => setDivDraft({ ...divDraft, perShare: e.target.value })} /></Field>
+            <Field label="实收金额"><input type="number" min="0" step="0.01" value={divDraft.amount} onChange={(e) => setDivDraft({ ...divDraft, amount: e.target.value })} /></Field>
+            <button className="button primary form-submit" type="submit">记录分红</button>
+          </form>
+          <div className="record-list"><div className="record-head dividend-head"><span>标的 / 时间</span><span>登记股数</span><span>每股</span><span>到手金额</span><span>状态</span><span /></div>
+            {dividends.length ? dividends.slice(0, 12).map((item) => <div className="record-row dividend-row" key={item.id}><div><strong>{item.name}</strong><small>除净 {item.exDate || "—"} · 派付 {item.payDate}</small></div><span>{number.format(item.shares)} 股</span><span>${number.format(item.perShare)}</span><b>{money.format(item.amount)}</b><span className={`div-status ${item.payDate <= today() ? "paid" : "upcoming"}`}>{item.payDate <= today() ? "已派付" : "待派付"}</span><button onClick={() => setDividends((current) => current.filter((record) => record.id !== item.id))}>删除</button></div>) : <Empty text="尚无分红记录。填写派付日和每股分红即可建立日历。" />}
           </div>
-          <div className="donut" style={{ background: `conic-gradient(${segments})` }}>
-            <div><strong>{stats.totalDrift.toFixed(1)}%</strong><span>偏离总量</span></div>
-          </div>
-          <div className="legend">
-            {stats.rows.map((item) => <div key={item.id}><i style={{ background: item.color }} /><span>{item.name}</span><strong>{item.actual.toFixed(1)}%</strong></div>)}
-          </div>
-        </aside>
+        </section>
       </div>
 
       <div className="lower-grid">
-        <section className="panel rebalance-panel">
-          <div className="panel-head">
-            <div><p className="section-kicker">REBALANCE PLAN</p><h2>本次再平衡清单</h2></div>
-            <span className="muted">基于当前总市值</span>
-          </div>
-          {tradeList.length ? (
-            <div className="trade-list">
-              {tradeList.slice(0, 6).map((item) => (
-                <div className="trade-row" key={item.id}>
-                  <span className={`trade-side ${item.action > 0 ? "buy" : "sell"}`}>{item.action > 0 ? "买入" : "减持"}</span>
-                  <div><strong>{item.name}</strong><span>{item.actual.toFixed(1)}% → {item.target}%</span></div>
-                  <b>{compactMoney(Math.abs(item.action))}</b>
-                </div>
-              ))}
-            </div>
-          ) : <div className="empty-state"><span>✓</span><strong>组合已经在目标位置</strong><p>更新任一持仓市值后，这里会生成交易清单。</p></div>}
-        </section>
-
-        <section className="panel discipline-panel">
-          <div className="panel-head compact"><div><p className="section-kicker">GUARDRAILS</p><h2>纪律检查</h2></div></div>
-          <div className="guardrail-list">
-            <Guardrail label="单一股票不超过 25%" value={`${stats.maxSingle.toFixed(1)}%`} pass={stats.maxSingle <= 25} />
-            <Guardrail label="电讯股合计不超过 40%" value={`${stats.telecom.toFixed(1)}%`} pass={stats.telecom <= 40} />
-            <Guardrail label="资本分派产品不超过 10%" value={`${stats.coveredCall.toFixed(1)}%`} pass={stats.coveredCall <= 10} />
-          </div>
-          <button className={`mode-toggle ${monthlyMode ? "active" : ""}`} onClick={toggleMonthlyMode}>
-            <span><strong>每月现金流模式</strong><small>{monthlyMode ? "已将 5% 现金目标换为 03416" : "可选：将 5% 现金目标换为 03416"}</small></span>
-            <i />
-          </button>
-        </section>
+        <section className="panel rebalance-panel"><div className="panel-head"><div><p className="section-kicker">REBALANCE PLAN</p><h2>本次再平衡清单</h2></div><span className="muted">按最新市值</span></div>{tradeList.length ? <div className="trade-list">{tradeList.slice(0, 6).map((item) => <div className="trade-row" key={item.id}><span className={`trade-side ${item.action > 0 ? "buy" : "sell"}`}>{item.action > 0 ? "买入" : "减持"}</span><div><strong>{item.name}</strong><span>{item.actual.toFixed(1)}% → {item.target}%</span></div><b>{compactMoney(Math.abs(item.action))}</b></div>)}</div> : <Empty text="组合已经在目标位置。" />}</section>
+        <section className="panel discipline-panel"><div className="panel-head compact"><div><p className="section-kicker">GUARDRAILS</p><h2>纪律检查</h2></div></div><div className="guardrail-list"><Guardrail label="单一股票不超过 25%" value={`${stats.maxSingle.toFixed(1)}%`} pass={stats.maxSingle <= 25} /><Guardrail label="电讯股合计不超过 40%" value={`${stats.telecom.toFixed(1)}%`} pass={stats.telecom <= 40} /><Guardrail label="资本分派产品不超过 10%" value={`${stats.coveredCall.toFixed(1)}%`} pass={stats.coveredCall <= 10} /></div><button className={`mode-toggle ${monthlyMode ? "active" : ""}`} onClick={toggleMonthlyMode}><span><strong>每月现金流模式</strong><small>{monthlyMode ? "已将 5% 现金目标换为 03416" : "可选：将 5% 现金目标换为 03416"}</small></span><i /></button></section>
       </div>
 
-      <section className="panel batch-panel">
-        <div className="panel-head">
-          <div><p className="section-kicker">ENTRY SCHEDULE</p><h2>四批建仓节奏</h2></div>
-          <span className="muted">以当前目标金额 {compactMoney(stats.total)} 计算</span>
-        </div>
-        <div className="batch-grid">
-          {[
-            { step: "01", pct: 35, title: "建立底仓", note: "现在", accent: true },
-            { step: "02", pct: 25, title: "时间分散", note: "4–6 周后" },
-            { step: "03", pct: 20, title: "回调加仓", note: "回调 5%–8%" },
-            { step: "04", pct: 20, title: "业绩确认", note: "派息与现金流确认后" },
-          ].map((batch) => (
-            <article key={batch.step} className={batch.accent ? "accent" : ""}>
-              <span>{batch.step}</span><strong>{batch.title}</strong><b>{batch.pct}% · {compactMoney(stats.total * batch.pct / 100)}</b><small>{batch.note}</small>
-            </article>
-          ))}
-        </div>
-        <p className="batch-note">香港电讯、中电控股与汇丰控股首批可收窄至各自目标仓位的 25%–30%；不要为了除净日追价。</p>
-      </section>
+      <section className="panel snapshot-panel" id="review"><div className="panel-head"><div><p className="section-kicker">REVIEW LOG</p><h2>复盘快照</h2></div><span className="muted">建议每半年保存一次</span></div>{snapshots.length ? <div className="snapshot-list">{snapshots.map((snapshot) => <div key={snapshot.id}><span>{snapshot.date}</span><strong>{compactMoney(snapshot.total)}</strong><span>预计年到手 {compactMoney(snapshot.income)}</span><b>{snapshot.health}/100</b><button aria-label="删除快照" onClick={() => setSnapshots((current) => current.filter((item) => item.id !== snapshot.id))}>×</button></div>)}</div> : <div className="snapshot-empty">尚无记录。点击顶部“保存本次快照”，为下一次复盘留下基准。</div>}</section>
 
-      <section className="panel snapshot-panel">
-        <div className="panel-head">
-          <div><p className="section-kicker">REVIEW LOG</p><h2>复盘快照</h2></div>
-          <span className="muted">建议每半年保存一次</span>
-        </div>
-        {snapshots.length ? <div className="snapshot-list">
-          {snapshots.map((snapshot) => <div key={snapshot.id}><span>{snapshot.date}</span><strong>{compactMoney(snapshot.total)}</strong><span>年到手 {compactMoney(snapshot.income)}</span><b>{snapshot.health}/100</b><button aria-label="删除快照" onClick={() => setSnapshots((current) => current.filter((item) => item.id !== snapshot.id))}>×</button></div>)}
-        </div> : <div className="snapshot-empty">尚无记录。点击顶部“保存本次快照”，为下一次半年复盘留下基准。</div>}
-      </section>
-
-      <footer>
-        <div><strong>收息航标</strong><span>稳定收息优先 · 兼顾行业分散</span></div>
-        <p>本工具仅按输入数据进行组合计算，不构成投资建议。股价、息率与派息均会变化；交易前请核对最新公告、费用与税务影响。</p>
-      </footer>
+      <footer><div><strong>收息航标</strong><span>持仓、成本、变动与分红一体化</span></div><p>记录仅保存在当前浏览器。本工具按输入数据计算，不构成投资建议；交易与派息资料请以券商记录及公司公告为准。</p></footer>
     </main>
   );
 }
+
+function Metric({ label, value, note, tone }: { label: string; value: string; note: string; tone: string }) {
+  return <article className="metric-card"><div className={`metric-icon ${tone}`}>{tone === "gold" ? "$" : tone === "violet" ? "◎" : tone === "red" ? "↘" : "↗"}</div><div className="metric-label">{label}</div><div className="metric-value">{value}</div><p>{note}</p></article>;
+}
+
+function NumberInput({ label, prefix, value, step, onChange }: { label: string; prefix?: string; value: number; step: number; onChange: (value: number) => void }) {
+  return <div className="money-input position-input">{prefix && <span>{prefix}</span>}<input aria-label={label} type="number" min="0" step={step} value={value || ""} placeholder="0" onChange={(event) => onChange(Number(event.target.value))} /></div>;
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return <label className="form-field"><span>{label}</span>{children}</label>;
+}
+
+function Empty({ text }: { text: string }) { return <div className="inline-empty">{text}</div>; }
 
 function Guardrail({ label, value, pass }: { label: string; value: string; pass: boolean }) {
   return <div><span className={pass ? "check pass" : "check fail"}>{pass ? "✓" : "!"}</span><strong>{label}</strong><b className={pass ? "pass-text" : "fail-text"}>{value}</b></div>;
