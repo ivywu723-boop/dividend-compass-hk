@@ -80,6 +80,9 @@ export default function Home() {
   const [ready, setReady] = useState(false);
   const [txDraft, setTxDraft] = useState({ holdingId: "cmcc", date: "", type: "buy" as "buy" | "sell", quantity: "", price: "", fees: "" });
   const [divDraft, setDivDraft] = useState({ holdingId: "cmcc", exDate: "", payDate: "", perShare: "", amount: "" });
+  const [holdingEditorOpen, setHoldingEditorOpen] = useState(false);
+  const [editingHoldingId, setEditingHoldingId] = useState<string | null>(null);
+  const [holdingDraft, setHoldingDraft] = useState({ code: "", name: "", sector: "其他", target: "", yieldPct: "", taxPct: "0", color: "#79d6bd" });
 
   useEffect(() => {
     try {
@@ -149,6 +152,7 @@ export default function Home() {
   const needsRebalance = stats.rows.filter((item) => Math.abs(item.drift) > tolerance);
   const tradeList = [...stats.rows].filter((item) => Math.abs(item.action) >= 500).sort((a, b) => Math.abs(b.action) - Math.abs(a.action));
   const stockChoices = holdings.filter((item) => item.id !== "cash");
+  const targetTotal = holdings.reduce((sum, item) => sum + item.target, 0);
 
   const updateHolding = (id: string, field: "quantity" | "avgCost" | "marketPrice" | "amount" | "yieldPct", value: number) => {
     setHoldings((current) => current.map((item) => {
@@ -157,6 +161,58 @@ export default function Home() {
       if (id !== "cash" && next.quantity > 0 && next.marketPrice > 0) next.amount = next.quantity * next.marketPrice;
       return next;
     }));
+  };
+
+  const openNewHolding = () => {
+    setEditingHoldingId(null);
+    setHoldingDraft({ code: "", name: "", sector: "其他", target: "", yieldPct: "", taxPct: "0", color: "#79d6bd" });
+    setHoldingEditorOpen(true);
+  };
+
+  const openEditHolding = (item: Holding) => {
+    setEditingHoldingId(item.id);
+    setHoldingDraft({ code: item.code, name: item.name, sector: item.sector, target: String(item.target), yieldPct: String(item.yieldPct), taxPct: String(item.taxPct), color: item.color });
+    setHoldingEditorOpen(true);
+  };
+
+  const saveHolding = (event: FormEvent) => {
+    event.preventDefault();
+    const code = holdingDraft.code.trim().toUpperCase();
+    const name = holdingDraft.name.trim();
+    if (!code || !name) return;
+    if (holdings.some((item) => item.code === code && item.id !== editingHoldingId)) return;
+    const details = {
+      code,
+      name,
+      sector: holdingDraft.sector.trim() || "其他",
+      target: Math.max(0, Number(holdingDraft.target) || 0),
+      yieldPct: Math.max(0, Number(holdingDraft.yieldPct) || 0),
+      taxPct: Math.max(0, Number(holdingDraft.taxPct) || 0),
+      color: holdingDraft.color,
+    };
+    if (editingHoldingId) {
+      setHoldings((current) => current.map((item) => item.id === editingHoldingId ? { ...item, ...details } : item));
+      setTransactions((current) => current.map((item) => item.holdingId === editingHoldingId ? { ...item, code, name } : item));
+      setDividends((current) => current.map((item) => item.holdingId === editingHoldingId ? { ...item, code, name } : item));
+    } else {
+      const next = { ...holding(`custom-${Date.now()}`, code, name, details.sector, details.target, 0, details.yieldPct, details.taxPct, details.color) };
+      setHoldings((current) => [...current.filter((item) => item.id !== "cash"), next, ...current.filter((item) => item.id === "cash")]);
+      if (!stockChoices.length) {
+        setTxDraft((current) => ({ ...current, holdingId: next.id }));
+        setDivDraft((current) => ({ ...current, holdingId: next.id }));
+      }
+    }
+    setHoldingEditorOpen(false);
+    setEditingHoldingId(null);
+  };
+
+  const removeHolding = (item: Holding) => {
+    if (item.id === "cash" || !window.confirm(`移除 ${item.name}？历史交易和分红记录仍会保留。`)) return;
+    const replacement = holdings.find((candidate) => candidate.id !== item.id && candidate.id !== "cash")?.id || "";
+    setHoldings((current) => current.filter((candidate) => candidate.id !== item.id));
+    if (txDraft.holdingId === item.id) setTxDraft((current) => ({ ...current, holdingId: replacement }));
+    if (divDraft.holdingId === item.id) setDivDraft((current) => ({ ...current, holdingId: replacement }));
+    if (editingHoldingId === item.id) { setEditingHoldingId(null); setHoldingEditorOpen(false); }
   };
 
   const addTransaction = (event: FormEvent) => {
@@ -258,8 +314,12 @@ export default function Home() {
 
       <div className="content-grid" id="portfolio">
         <section className="panel holdings-panel">
-          <div className="panel-head"><div><p className="section-kicker">POSITION BOOK</p><h2>持仓数量与成本</h2></div><div className="tolerance-control"><label htmlFor="tolerance">再平衡容差</label><select id="tolerance" value={tolerance} onChange={(event) => setTolerance(Number(event.target.value))}><option value="1">±1%</option><option value="2">±2%</option><option value="3">±3%</option><option value="5">±5%</option></select></div></div>
-          <div className="table-wrap"><table className="position-table"><thead><tr><th>标的</th><th>目标</th><th>持仓股数</th><th>平均成本</th><th>当前价格</th><th>当前市值</th><th>浮动盈亏</th><th>实际</th><th>建议</th></tr></thead><tbody>
+          <div className="panel-head"><div><p className="section-kicker">POSITION BOOK</p><h2>持仓数量与成本</h2></div><div className="panel-tools"><span className={`target-total ${Math.abs(targetTotal - 100) < .01 ? "ok" : "warn"}`}>目标合计 {targetTotal.toFixed(1)}%</span><div className="tolerance-control"><label htmlFor="tolerance">容差</label><select id="tolerance" value={tolerance} onChange={(event) => setTolerance(Number(event.target.value))}><option value="1">±1%</option><option value="2">±2%</option><option value="3">±3%</option><option value="5">±5%</option></select></div><button className="button small primary" onClick={openNewHolding}>＋ 添加标的</button></div></div>
+          {holdingEditorOpen && <form className="holding-editor" onSubmit={saveHolding}>
+            <div className="editor-title"><div><strong>{editingHoldingId ? "编辑持仓标的" : "添加持仓标的"}</strong><span>修改后会同步到交易和分红账本</span></div><button type="button" onClick={() => setHoldingEditorOpen(false)}>×</button></div>
+            <div className="editor-fields"><Field label="股票代码"><input required placeholder="例如 00941" value={holdingDraft.code} onChange={(e) => setHoldingDraft({ ...holdingDraft, code: e.target.value })} /></Field><Field label="标的名称"><input required placeholder="例如 中国移动" value={holdingDraft.name} onChange={(e) => setHoldingDraft({ ...holdingDraft, name: e.target.value })} /></Field><Field label="行业"><input required placeholder="例如 电讯" value={holdingDraft.sector} onChange={(e) => setHoldingDraft({ ...holdingDraft, sector: e.target.value })} /></Field><Field label="目标比例 %"><input type="number" min="0" step="0.1" required value={holdingDraft.target} onChange={(e) => setHoldingDraft({ ...holdingDraft, target: e.target.value })} /></Field><Field label="预估毛息率 %"><input type="number" min="0" step="0.1" value={holdingDraft.yieldPct} onChange={(e) => setHoldingDraft({ ...holdingDraft, yieldPct: e.target.value })} /></Field><Field label="预扣税 %"><input type="number" min="0" step="0.1" value={holdingDraft.taxPct} onChange={(e) => setHoldingDraft({ ...holdingDraft, taxPct: e.target.value })} /></Field><Field label="识别颜色"><input className="color-input" type="color" value={holdingDraft.color} onChange={(e) => setHoldingDraft({ ...holdingDraft, color: e.target.value })} /></Field><div className="editor-actions"><button type="button" className="button secondary small" onClick={() => setHoldingEditorOpen(false)}>取消</button><button type="submit" className="button primary small">{editingHoldingId ? "保存修改" : "加入组合"}</button></div></div>
+          </form>}
+          <div className="table-wrap"><table className="position-table"><thead><tr><th>标的</th><th>目标</th><th>持仓股数</th><th>平均成本</th><th>当前价格</th><th>当前市值</th><th>浮动盈亏</th><th>实际</th><th>建议</th><th>管理</th></tr></thead><tbody>
             {stats.rows.map((item) => {
               const balanced = Math.abs(item.drift) <= tolerance;
               return <tr key={item.id}><td><div className="holding-name"><i style={{ background: item.color }} /><span><strong>{item.name}</strong><small>{item.code} · {item.sector}</small></span></div></td><td>{item.target}%</td>
@@ -270,7 +330,7 @@ export default function Home() {
                   <td><strong className="cell-value">{compactMoney(item.trackedAmount)}</strong>{item.quantity === 0 && <small className="legacy-note">沿用旧市值</small>}</td>
                   <td><span className={`pnl ${item.unrealized > 0 ? "positive" : item.unrealized < 0 ? "negative" : "neutral"}`}>{item.costBasis ? `${item.unrealized >= 0 ? "+" : ""}${compactMoney(item.unrealized)}` : "—"}</span></td>
                 </>}
-                <td>{item.actual.toFixed(1)}%</td><td><span className={`action ${balanced ? "hold" : item.action > 0 ? "buy" : "sell"}`}>{balanced ? "持有" : item.action > 0 ? `买 ${compactMoney(item.action)}` : `减 ${compactMoney(Math.abs(item.action))}`}</span></td></tr>;
+                <td>{item.actual.toFixed(1)}%</td><td><span className={`action ${balanced ? "hold" : item.action > 0 ? "buy" : "sell"}`}>{balanced ? "持有" : item.action > 0 ? `买 ${compactMoney(item.action)}` : `减 ${compactMoney(Math.abs(item.action))}`}</span></td><td>{item.id === "cash" ? <span className="fixed-label">固定</span> : <div className="manage-actions"><button onClick={() => openEditHolding(item)}>编辑</button><button className="remove" onClick={() => removeHolding(item)}>移除</button></div>}</td></tr>;
             })}
           </tbody></table></div>
           <div className="table-foot"><span>录入股数与当前价格后，市值改为自动计算；平均成本可直接修改，也会随买入记录自动更新。</span><span>预计净股息 {compactMoney(stats.netIncome)}</span></div>
@@ -314,7 +374,7 @@ export default function Home() {
 
       <div className="lower-grid">
         <section className="panel rebalance-panel"><div className="panel-head"><div><p className="section-kicker">REBALANCE PLAN</p><h2>本次再平衡清单</h2></div><span className="muted">按最新市值</span></div>{tradeList.length ? <div className="trade-list">{tradeList.slice(0, 6).map((item) => <div className="trade-row" key={item.id}><span className={`trade-side ${item.action > 0 ? "buy" : "sell"}`}>{item.action > 0 ? "买入" : "减持"}</span><div><strong>{item.name}</strong><span>{item.actual.toFixed(1)}% → {item.target}%</span></div><b>{compactMoney(Math.abs(item.action))}</b></div>)}</div> : <Empty text="组合已经在目标位置。" />}</section>
-        <section className="panel discipline-panel"><div className="panel-head compact"><div><p className="section-kicker">GUARDRAILS</p><h2>纪律检查</h2></div></div><div className="guardrail-list"><Guardrail label="单一股票不超过 25%" value={`${stats.maxSingle.toFixed(1)}%`} pass={stats.maxSingle <= 25} /><Guardrail label="电讯股合计不超过 40%" value={`${stats.telecom.toFixed(1)}%`} pass={stats.telecom <= 40} /><Guardrail label="资本分派产品不超过 10%" value={`${stats.coveredCall.toFixed(1)}%`} pass={stats.coveredCall <= 10} /></div><button className={`mode-toggle ${monthlyMode ? "active" : ""}`} onClick={toggleMonthlyMode}><span><strong>每月现金流模式</strong><small>{monthlyMode ? "已将 5% 现金目标换为 03416" : "可选：将 5% 现金目标换为 03416"}</small></span><i /></button></section>
+        <section className="panel discipline-panel"><div className="panel-head compact"><div><p className="section-kicker">GUARDRAILS</p><h2>纪律检查</h2></div></div><div className="guardrail-list"><Guardrail label="目标比例合计为 100%" value={`${targetTotal.toFixed(1)}%`} pass={Math.abs(targetTotal - 100) < .01} /><Guardrail label="单一股票不超过 25%" value={`${stats.maxSingle.toFixed(1)}%`} pass={stats.maxSingle <= 25} /><Guardrail label="电讯股合计不超过 40%" value={`${stats.telecom.toFixed(1)}%`} pass={stats.telecom <= 40} /><Guardrail label="资本分派产品不超过 10%" value={`${stats.coveredCall.toFixed(1)}%`} pass={stats.coveredCall <= 10} /></div><button className={`mode-toggle ${monthlyMode ? "active" : ""}`} onClick={toggleMonthlyMode}><span><strong>每月现金流模式</strong><small>{monthlyMode ? "已将 5% 现金目标换为 03416" : "可选：将 5% 现金目标换为 03416"}</small></span><i /></button></section>
       </div>
 
       <section className="panel snapshot-panel" id="review"><div className="panel-head"><div><p className="section-kicker">REVIEW LOG</p><h2>复盘快照</h2></div><span className="muted">建议每半年保存一次</span></div>{snapshots.length ? <div className="snapshot-list">{snapshots.map((snapshot) => <div key={snapshot.id}><span>{snapshot.date}</span><strong>{compactMoney(snapshot.total)}</strong><span>预计年到手 {compactMoney(snapshot.income)}</span><b>{snapshot.health}/100</b><button aria-label="删除快照" onClick={() => setSnapshots((current) => current.filter((item) => item.id !== snapshot.id))}>×</button></div>)}</div> : <div className="snapshot-empty">尚无记录。点击顶部“保存本次快照”，为下一次复盘留下基准。</div>}</section>

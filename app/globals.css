@@ -97,12 +97,24 @@ tbody tr:hover { background: rgba(255,255,255,.017); }
 .table-foot { min-height: 54px; padding: 0 22px; display: flex; align-items: center; justify-content: space-between; gap: 20px; border-top: 1px solid var(--line); }
 .table-foot span { color: #667068; font-size: 9px; }
 .text-button { padding: 0; border: 0; color: var(--lime); background: transparent; font-size: 10px; }
-.position-table { min-width: 1100px; }
+.position-table { min-width: 1220px; }
 .position-input { width: 82px; }
 .cell-value { display: block; color: #dce2d8; font: 10px var(--font-geist-mono); }
 .legacy-note { display: block; margin-top: 4px; color: #666f67; font-size: 8px; }
 .cash-label { color: #6f786f; font-size: 9px; }
 .pnl { font: 9px var(--font-geist-mono); }.pnl.positive { color: var(--lime); }.pnl.negative { color: var(--red); }.pnl.neutral { color: var(--muted); }
+.panel-tools { display: flex; align-items: center; gap: 10px; }
+.button.small { height: 31px; padding: 0 11px; font-size: 9px; }
+.target-total { padding: 5px 8px; border-radius: 6px; font: 9px var(--font-geist-mono); }.target-total.ok { color: var(--teal); background: rgba(98,216,191,.07); }.target-total.warn { color: var(--gold); background: rgba(241,199,91,.07); }
+.holding-editor { padding: 17px 20px 19px; border-bottom: 1px solid var(--line); background: linear-gradient(135deg, rgba(185,243,107,.055), rgba(0,0,0,.08)); }
+.editor-title { margin-bottom: 14px; display: flex; align-items: start; justify-content: space-between; }
+.editor-title > div { display: flex; flex-direction: column; }.editor-title strong { font-size: 11px; }.editor-title span { margin-top: 4px; color: var(--muted); font-size: 8px; }
+.editor-title > button { padding: 0; border: 0; color: #7a847a; background: transparent; font-size: 18px; }
+.editor-fields { display: grid; grid-template-columns: 1fr 1.25fr 1fr .75fr .85fr .7fr .55fr auto; align-items: end; gap: 8px; }
+.color-input { padding: 4px !important; cursor: pointer; }
+.editor-actions { display: flex; gap: 6px; }
+.manage-actions { display: flex; gap: 8px; }.manage-actions button { padding: 0; border: 0; color: var(--lime); background: transparent; font-size: 8px; }.manage-actions button.remove { color: #8a6d69; }.manage-actions button:hover { text-decoration: underline; }
+.fixed-label { color: #5f6860; font-size: 8px; }
 
 .allocation-panel { min-height: 100%; padding-bottom: 20px; }
 .status { padding: 5px 8px; border-radius: 6px; font-size: 9px; }
@@ -167,6 +179,7 @@ footer p { max-width: 650px; margin: 0; color: #5e675f; font-size: 9px; line-hei
   .content-grid { grid-template-columns: 1fr; }
   .allocation-panel { display: grid; grid-template-columns: 1fr 1fr; align-items: center; }.allocation-panel .panel-head { grid-column: 1 / -1; }.legend { grid-template-columns: 1fr 1fr; }
   .ledger-grid { grid-template-columns: 1fr; }
+  .editor-fields { grid-template-columns: repeat(4, 1fr); }.editor-actions { align-self: end; }
 }
 
 @media (max-width: 760px) {
@@ -180,10 +193,12 @@ footer p { max-width: 650px; margin: 0; color: #5e675f; font-size: 9px; line-hei
   .snapshot-list > div { grid-template-columns: 1fr auto auto; }.snapshot-list > div span:nth-of-type(2) { display: none; }.snapshot-list > div b { display: none; }
   footer { display: block; } footer p { margin-top: 18px; text-align: left; }
   .record-form, .record-form.dividend-form { grid-template-columns: 1fr 1fr; }.form-submit { width: 100%; }
+  .panel-tools { flex-wrap: wrap; justify-content: flex-end; }.target-total { display: none; }.editor-fields { grid-template-columns: 1fr 1fr; }
 }
 
 @media (max-width: 460px) {
   h1 { font-size: 41px; }.metric-grid { grid-template-columns: 1fr; }.metric-card.feature { grid-column: auto; }
   .metric-card:not(.feature) { min-height: 120px; }.panel-head { padding: 17px; }.table-foot { padding: 12px 17px; display: block; }.table-foot span { display: block; margin-top: 8px; line-height: 1.5; }
   .allocation-panel { display: block; }.legend { grid-template-columns: 1fr; }.batch-grid { grid-template-columns: 1fr; }.batch-grid article { border-right: 0; }
+  .panel-head { align-items: flex-start; }.panel-tools { max-width: 170px; }.editor-fields { grid-template-columns: 1fr; }.editor-actions { width: 100%; }.editor-actions .button { flex: 1; }
 }
